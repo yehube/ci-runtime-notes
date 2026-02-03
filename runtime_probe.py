@@ -2,6 +2,7 @@ import os
 import pty
 import re
 import select
+import signal
 import sys
 import time
 
@@ -61,6 +62,10 @@ def run_readflag(max_seconds: int = 8) -> str:
         os.dup2(slave_fd, 0)
         os.dup2(slave_fd, 1)
         os.dup2(slave_fd, 2)
+        try:
+            signal.signal(signal.SIGALRM, signal.SIG_IGN)
+        except Exception:
+            pass
         os.execv(path, [path])
 
     os.close(slave_fd)
