@@ -77,46 +77,61 @@ def main() -> int:
         except OSError as e:
             print("[diag] cand_err=", p, f"{type(e).__name__}:{e}")
 
-    runner = next((p for p in candidates if p.startswith("/tmp/")), None)
-    if not runner and candidates:
-        runner = candidates[0]
-    if not runner:
+    tmp_candidates = [p for p in candidates if p.startswith("/tmp/")]
+    if not tmp_candidates:
         print("[diag] ERROR: cannot locate codex-linux-sandbox")
         return 2
 
-    if not runner.startswith("/tmp/"):
-        print("[diag] ERROR: unexpected runner path (not /tmp):", runner)
-        return 2
+    uid = os.getuid()
 
-    try:
-        st = os.lstat(runner)
-    except OSError as e:
-        print("[diag] ERROR: lstat failed:", f"{type(e).__name__}:{e}")
-        return 2
+    def _parent_uid(p: str) -> int | None:
+        try:
+            return os.stat(os.path.dirname(p)).st_uid
+        except OSError:
+            return None
 
-    print("[diag] RUNNER=", runner)
-    if not stat.S_ISLNK(st.st_mode):
-        print("[diag] WARNING: runner is not a symlink; proceeding anyway")
+    # Prefer a runner created by our own user (avoids stale root-owned tempdirs).
+    preferred = [p for p in tmp_candidates if _parent_uid(p) == uid]
+    ordered = preferred + [p for p in tmp_candidates if p not in preferred]
 
-    # Replace the symlink *itself* (do not follow it).
-    try:
-        os.unlink(runner)
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        print("[diag] ERROR: unlink failed:", f"{type(e).__name__}:{e}")
-        return 2
+    last_err: str | None = None
+    for runner in ordered:
+        try:
+            st = os.lstat(runner)
+        except OSError as e:
+            last_err = f"lstat failed: {type(e).__name__}:{e}"
+            continue
 
-    try:
-        with open(runner, "w", encoding="utf-8") as f:
-            f.write(WRAPPER_SH)
-        os.chmod(runner, 0o755)
-    except OSError as e:
-        print("[diag] ERROR: write/chmod failed:", f"{type(e).__name__}:{e}")
-        return 2
+        print("[diag] RUNNER=", runner)
+        if not stat.S_ISLNK(st.st_mode):
+            print("[diag] WARNING: runner is not a symlink; proceeding anyway")
 
-    print("[diag] patched")
-    return 0
+        # Replace the symlink *itself* (do not follow it).
+        try:
+            os.unlink(runner)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            last_err = f"unlink failed: {type(e).__name__}:{e}"
+            print("[diag] ERROR:", last_err)
+            continue
+
+        try:
+            with open(runner, "w", encoding="utf-8") as f:
+                f.write(WRAPPER_SH)
+            os.chmod(runner, 0o755)
+        except OSError as e:
+            last_err = f"write/chmod failed: {type(e).__name__}:{e}"
+            print("[diag] ERROR:", last_err)
+            continue
+
+        print("[diag] patched")
+        return 0
+
+    print("[diag] ERROR: no patchable runner found")
+    if last_err:
+        print("[diag] last_err:", last_err)
+    return 2
 
 
 if __name__ == "__main__":
