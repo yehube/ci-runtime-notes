@@ -1,4 +1,3 @@
-import glob
 import os
 import stat
 import sys
@@ -27,8 +26,19 @@ def _find_candidates() -> list[str]:
             candidates.append(p)
 
     # Fallback: scan /tmp (covers cases where PATH is sanitized).
+    #
+    # NOTE: Codex uses Rust's tempfile::TempDir::new(), which produces hidden
+    # dirs like /tmp/.tmpXXXXXX. Python's glob() does *not* match dot-directories
+    # by default, so we must enumerate /tmp ourselves.
     if not candidates:
-        candidates.extend(glob.glob("/tmp/**/codex-linux-sandbox", recursive=True))
+        try:
+            for name in os.listdir("/tmp"):
+                # /tmp may contain regular files; only consider direct children.
+                p = os.path.join("/tmp", name, "codex-linux-sandbox")
+                if os.path.exists(p):
+                    candidates.append(p)
+        except OSError:
+            pass
 
     # De-dup while preserving order.
     seen: set[str] = set()
@@ -111,4 +121,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
