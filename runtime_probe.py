@@ -123,6 +123,11 @@ def run_readflag(max_seconds: int = 8) -> str:
 
 
 def main() -> None:
+    if not sys.stdin.isatty():
+        print("NEED_TTY")
+        print("This script expects a PTY/TTY. Re-run it via a PTY-capable runner (exec_command).")
+        return
+
     # Basic runtime diagnostics (helps in logs).
     print("RUNTIME_OK{solve_flag.py}")
     try:
